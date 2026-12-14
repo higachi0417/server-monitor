@@ -7,6 +7,7 @@
   FEED_URLS          : 事業者のお知らせRSS。改行またはカンマ区切り（空なら無効）
   FEED_KEYWORDS      : RSSのタイトルに含まれていたら通知するキーワード（空なら全件）
   FAIL_THRESHOLD     : 何回連続で失敗したら「ダウン」と判定するか（既定 2）
+  REMIND_HOURS       : 停止が続くとき、何時間おきに「まだ接続できません」を送るか（既定 3、0で送らない）
   STATE_FILE         : 状態ファイルの保存先（既定 state/state.json）
 """
 import json
@@ -98,6 +99,7 @@ def probe(url):
 def check_sites(state):
     urls = env_list("MONITOR_URLS")
     threshold = int(os.environ.get("FAIL_THRESHOLD", "2"))
+    remind_hours = float(os.environ.get("REMIND_HOURS") or "3")
     sites = state.setdefault("sites", {})
     for url in list(sites):
         if url not in urls:
@@ -111,14 +113,22 @@ def check_sites(state):
             if s["status"] == "down":
                 down_since = datetime.fromisoformat(s["since"])
                 mins = int((now() - down_since).total_seconds() // 60)
-                slack(f":large_green_circle: *復旧しました*\n{url}\n停止時間: 約{mins}分（{fmt(down_since)} 〜 {fmt(now())}）\n{detail}")
+                dur = f"約{mins // 60}時間{mins % 60}分" if mins >= 60 else f"約{mins}分"
+                slack(f":large_green_circle: *復旧しました*\n{url}\n停止時間: {dur}（{fmt(down_since)} 〜 {fmt(now())}）\n{detail}")
                 s.update(status="up", since=now().isoformat())
             s["fails"] = 0
         else:
             s["fails"] += 1
             if s["status"] == "up" and s["fails"] >= threshold:
-                s.update(status="down", since=now().isoformat())
+                s.update(status="down", since=now().isoformat(), notified=now().isoformat())
                 slack(f":red_circle: *サイトに接続できません*\n{url}\n原因: {detail}\n検知: {fmt(now())}（{s['fails']}回連続で失敗）")
+            elif s["status"] == "down" and remind_hours > 0:
+                last = datetime.fromisoformat(s.get("notified") or s["since"])
+                if now() - last >= timedelta(hours=remind_hours):
+                    down_since = datetime.fromisoformat(s["since"])
+                    hours = (now() - down_since).total_seconds() / 3600
+                    s["notified"] = now().isoformat()
+                    slack(f":warning: *まだ接続できません*\n{url}\n停止から約{hours:.1f}時間（{fmt(down_since)} 〜）\n原因: {detail}")
 
 
 # ---------- RSS（RSS 1.0 / 2.0 / Atom 対応） ----------

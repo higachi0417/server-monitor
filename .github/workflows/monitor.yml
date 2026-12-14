@@ -1,0 +1,49 @@
+name: server-monitor
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"   # 5分ごと（GitHub側の混雑で数分遅れることがあります）
+    - cron: "17 3 * * 1"    # 週1回: 自動停止を防ぐキープアライブ
+  workflow_dispatch:        # 手動実行（動作確認用）
+
+permissions:
+  contents: read
+  actions: write   # キャッシュ保存とキープアライブに必要
+
+concurrency:
+  group: server-monitor
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: monitor-state-${{ github.run_id }}
+          restore-keys: monitor-state-
+
+      - name: Run monitor
+        run: python3 monitor.py
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          MONITOR_URLS: ${{ vars.MONITOR_URLS }}
+          FEED_URLS: ${{ vars.FEED_URLS }}
+          FEED_KEYWORDS: ${{ vars.FEED_KEYWORDS }}
+          FAIL_THRESHOLD: ${{ vars.FAIL_THRESHOLD || '2' }}
+
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: state
+          key: monitor-state-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Keepalive
+        if: github.event.schedule == '17 3 * * 1'
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/monitor.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}

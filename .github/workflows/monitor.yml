@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v5
         with:
           path: state
           key: monitor-state-${{ github.run_id }}
@@ -36,7 +36,7 @@ jobs:
           FEED_KEYWORDS: ${{ vars.FEED_KEYWORDS }}
           FAIL_THRESHOLD: ${{ vars.FAIL_THRESHOLD || '2' }}
 
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@v5
         if: always()
         with:
           path: state
